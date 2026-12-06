@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Soccer3DEngine } from './game/engine3d';
 import { ClubCrest } from './components/ClubCrest';
+import { AuthModal, GoogleGIcon } from './components/AuthModal';
 import { DisconnectModal, MultiplayerModal } from './components/MultiplayerModal';
 import {
   signInWithGoogle,
@@ -88,7 +89,7 @@ const SHOT_BADGE: Partial<Record<ShotKind, { text: string; bg: string }>> = {
   chip: { text: '환상적인 칩 슛', bg: 'from-violet-500 to-purple-600' },
 };
 
-const SPRING_SNAPPY = { type: 'spring' as const, stiffness: 460, damping: 28, mass: 0.8 };
+const SPRING_SNAPPY = { type: 'spring' as const, stiffness: 540, damping: 32, mass: 0.68 };
 const SPRING_BOUNCY = { type: 'spring' as const, stiffness: 380, damping: 20, mass: 0.9 };
 
 function formatClock(seconds: number): string {
@@ -125,11 +126,41 @@ function loadCareer(): CareerRecord {
   return { wins: 0, matches: 0, streak: 0, bestStreak: 0 };
 }
 
-function getTrophyTier(wins: number): { label: string; color: string } {
-  if (wins >= 10) return { label: '챔피언 리그', color: 'text-amber-300' };
-  if (wins >= 5) return { label: '골드 디비전', color: 'text-yellow-300' };
-  if (wins >= 2) return { label: '실버 디비전', color: 'text-slate-200' };
-  return { label: '브론즈 챌린저', color: 'text-orange-300' };
+function getTrophyTier(wins: number): {
+  label: string;
+  color: string;
+  nextLabel: string | null;
+  progressPct: number;
+  winsToNext: number;
+} {
+  if (wins >= 10) {
+    return { label: '챔피언 리그', color: 'text-amber-300', nextLabel: null, progressPct: 100, winsToNext: 0 };
+  }
+  if (wins >= 5) {
+    return {
+      label: '골드 디비전',
+      color: 'text-yellow-300',
+      nextLabel: '챔피언 리그',
+      progressPct: Math.round(((wins - 5) / 5) * 100),
+      winsToNext: 10 - wins,
+    };
+  }
+  if (wins >= 2) {
+    return {
+      label: '실버 디비전',
+      color: 'text-slate-200',
+      nextLabel: '골드 디비전',
+      progressPct: Math.round(((wins - 2) / 3) * 100),
+      winsToNext: 5 - wins,
+    };
+  }
+  return {
+    label: '브론즈 챌린저',
+    color: 'text-orange-300',
+    nextLabel: '실버 디비전',
+    progressPct: Math.round((wins / 2) * 100),
+    winsToNext: 2 - wins,
+  };
 }
 
 export function App() {
@@ -146,6 +177,7 @@ export function App() {
 
   // Google Auth & Real-Time Multiplayer State
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
   const [mpOpen, setMpOpen] = useState(false);
   const [mpRoom, setMpRoom] = useState<RoomData | null>(null);
   const [mpRole, setMpRole] = useState<MultiplayerRole>('none');
@@ -231,10 +263,10 @@ export function App() {
     };
   }, []);
 
-  const handleGoogleLogin = async () => {
+  const handleGoogleLogin = async (demoName?: string) => {
     try {
       setMpError(null);
-      await signInWithGoogle();
+      await signInWithGoogle(demoName);
     } catch {
       setMpError('로그인을 완료하지 못했습니다. 다시 시도해 주세요.');
     }
@@ -647,32 +679,38 @@ export function App() {
                 </span>
               </div>
 
-              {/* Stamina Bar */}
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className={`h-full rounded-full transition-all duration-75 ${
-                    hud.activePlayer.stamina < 28 ? 'bg-rose-500' : 'bg-emerald-400'
-                  }`}
-                  style={{ width: `${hud.activePlayer.stamina}%` }}
-                />
+              {/* Stamina Bar with Micro-Label */}
+              <div className="mt-1.5 flex items-center gap-2">
+                <span className="w-6 shrink-0 text-[9px] font-bold text-slate-400">체력</span>
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full rounded-full transition-all duration-75 ${
+                      hud.activePlayer.stamina < 28 ? 'bg-rose-500' : 'bg-emerald-400'
+                    }`}
+                    style={{ width: `${hud.activePlayer.stamina}%` }}
+                  />
+                </div>
               </div>
 
               {/* Timed Finishing Shot Power Charge Bar with Emerald-Gold Sweet Spot (72%–92%) */}
-              <div className="relative mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800/95">
-                <div
-                  className="pointer-events-none absolute inset-y-0 bg-emerald-400/30 ring-1 ring-inset ring-emerald-400/70"
-                  style={{ left: '72%', width: '20%' }}
-                />
-                <div
-                  className={`relative z-10 h-full rounded-full transition-all duration-75 ${
-                    hud.activePlayer.chargeRatio >= 0.72 && hud.activePlayer.chargeRatio <= 0.92
-                      ? 'bg-gradient-to-r from-emerald-400 to-amber-300 shadow-[0_0_8px_#34d399]'
-                      : hud.activePlayer.chargeRatio > 0.92
-                        ? 'bg-gradient-to-r from-amber-400 to-orange-500'
-                        : 'bg-sky-400'
-                  }`}
-                  style={{ width: `${Math.round(hud.activePlayer.chargeRatio * 100)}%` }}
-                />
+              <div className="mt-1.5 flex items-center gap-2">
+                <span className="w-6 shrink-0 text-[9px] font-bold text-slate-400">파워</span>
+                <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-slate-800/95">
+                  <div
+                    className="pointer-events-none absolute inset-y-0 bg-emerald-400/30 ring-1 ring-inset ring-emerald-400/70"
+                    style={{ left: '72%', width: '20%' }}
+                  />
+                  <div
+                    className={`relative z-10 h-full rounded-full transition-all duration-75 ${
+                      hud.activePlayer.chargeRatio >= 0.72 && hud.activePlayer.chargeRatio <= 0.92
+                        ? 'bg-gradient-to-r from-emerald-400 to-amber-300 shadow-[0_0_8px_#34d399]'
+                        : hud.activePlayer.chargeRatio > 0.92
+                          ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                          : 'bg-sky-400'
+                    }`}
+                    style={{ width: `${Math.round(hud.activePlayer.chargeRatio * 100)}%` }}
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -730,27 +768,28 @@ export function App() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.94 }}
                 transition={SPRING_SNAPPY}
-                className="w-68 rounded-2xl border border-white/15 bg-slate-950/94 p-3.5 text-[11px] text-slate-200 shadow-2xl backdrop-blur-xl"
+                className="ds-modal w-72 rounded-2xl p-4 text-[11px] text-slate-200"
               >
-                <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5">
-                  <span className="font-bold text-white">조작 커맨드</span>
+                <div className="mb-2.5 flex items-center justify-between border-b border-white/10 pb-2">
+                  <span className="font-sport-display text-sm font-bold text-white">조작 커맨드</span>
                   <button
                     type="button"
+                    aria-label="닫기"
                     onClick={() => setKeyGuideOpen(false)}
-                    className="text-slate-400 hover:text-white"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:bg-white/15 hover:text-white"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="space-y-1.5 font-medium">
-                  <KeyRow label="이동 · 질주" keys="WASD/방향키 · Shift" />
-                  <KeyRow label="팬텀 드리블 (스킬)" keys="F" accent="text-amber-300" />
-                  <KeyRow label="파워 / 퍼펙트 슛" keys="Space / K (녹색 구간)" accent="text-emerald-400" />
+                <div className="space-y-2 font-medium">
+                  <KeyRow label="이동 · 질주" keys="WASD · Shift" />
+                  <KeyRow label="팬텀 드리블" keys="F" accent="text-amber-300" />
+                  <KeyRow label="파워 / 퍼펙트 슛" keys="Space / K" accent="text-emerald-400" />
                   <KeyRow label="감아차기 (커브)" keys="L" accent="text-sky-400" />
                   <KeyRow label="칩 슛 (로빙)" keys="Q" accent="text-violet-400" />
-                  <KeyRow label="패스 / 스루 / 로빙" keys="J · I · U" />
-                  <KeyRow label="태클 / 슬라이딩" keys="X / C" />
-                  <KeyRow label="전술 전환" keys="1 수비 · 2 밸런스 · 3 총공격" />
+                  <KeyRow label="패스 · 스루 · 로빙" keys="J · I · U" />
+                  <KeyRow label="태클 · 슬라이딩" keys="X · C" />
+                  <KeyRow label="전술 전환" keys="1 · 2 · 3" />
                 </div>
               </motion.div>
             ) : null}
@@ -925,36 +964,42 @@ export function App() {
             transition={{ duration: 0.22 }}
             className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-between px-6 py-5 sm:py-7"
           >
-            {/* Top-Left Google Account Auth / Profile HUD */}
+            {/* Top-Left Google Account Auth / Profile HUD (Unified Dark Broadcast Theme) */}
             <div className="pointer-events-auto fixed left-5 top-4 z-30">
               {user ? (
-                <div className="flex items-center gap-2.5 rounded-xl border border-white/15 bg-slate-950/88 px-3 py-1.5 text-white shadow-lg backdrop-blur-md">
-                  {user.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={user.displayName}
-                      className="h-7 w-7 rounded-full ring-2 ring-sky-400/70"
-                    />
-                  ) : (
-                    <div className="flex h-7 w-7 items-center justify-center rounded-full bg-sky-600 text-xs font-bold">
-                      {user.displayName.charAt(0)}
+                <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-slate-950/90 px-3 py-1.5 text-white shadow-xl backdrop-blur-xl">
+                  <button
+                    type="button"
+                    onClick={() => setAuthOpen(true)}
+                    className="flex items-center gap-2.5 text-left transition-opacity hover:opacity-90"
+                  >
+                    {user.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName}
+                        className="h-7 w-7 rounded-full ring-2 ring-sky-400/70"
+                      />
+                    ) : (
+                      <div className="flex h-7 w-7 items-center justify-center rounded-full bg-sky-600 text-xs font-bold">
+                        {user.displayName.charAt(0)}
+                      </div>
+                    )}
+                    <div className="leading-tight">
+                      <div className="max-w-[108px] truncate text-xs font-bold text-white">
+                        {user.displayName}
+                      </div>
+                      <div className="text-[9px] font-medium text-sky-300">
+                        {user.isDemo ? '게스트 · 데모 프로필' : 'Google 계정'}
+                      </div>
                     </div>
-                  )}
-                  <div className="leading-tight">
-                    <div className="max-w-[110px] truncate text-xs font-bold text-white">
-                      {user.displayName}
-                    </div>
-                    <div className="text-[9px] font-medium text-sky-300">
-                      {user.isDemo ? '데모 Google 로그인' : 'Google 계정'}
-                    </div>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     onClick={() => void handleGoogleLogout()}
-                    aria-label="로그아웃"
-                    className="ml-1 flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:bg-rose-500/20 hover:text-rose-300"
+                    className="ml-1 flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 text-[10px] font-bold text-slate-300 transition-colors hover:border-rose-400/40 hover:bg-rose-500/20 hover:text-rose-200"
                   >
-                    <LogOut className="h-3.5 w-3.5" />
+                    <LogOut className="h-3 w-3" />
+                    로그아웃
                   </button>
                 </div>
               ) : (
@@ -963,28 +1008,13 @@ export function App() {
                   whileHover={{ scale: 1.03 }}
                   whileTap={{ scale: 0.96 }}
                   transition={SPRING_SNAPPY}
-                  onClick={() => void handleGoogleLogin()}
-                  className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/95 px-3.5 py-2 text-xs font-bold text-slate-900 shadow-lg backdrop-blur-md hover:bg-white"
+                  onClick={() => setAuthOpen(true)}
+                  className="flex h-10 items-center gap-2.5 rounded-xl border border-white/20 bg-slate-950/88 px-3.5 text-xs font-bold text-white shadow-xl backdrop-blur-xl transition-colors hover:border-sky-400/60 hover:bg-slate-900"
                 >
-                  <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                    />
-                  </svg>
-                  Google 계정으로 로그인
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white">
+                    <GoogleGIcon size={13} />
+                  </span>
+                  <span>로그인 / 계정 연결</span>
                 </motion.button>
               )}
             </div>
@@ -1002,12 +1032,16 @@ export function App() {
               {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </motion.button>
 
-            {/* Top Championship Broadcast Hero Lockup */}
+            {/* Top Championship Broadcast Hero Lockup with Crisp Radial Contrast Scrim */}
             <motion.div
               initial={{ y: -24, opacity: 0, scale: 0.94 }}
               animate={{ y: 0, opacity: 1, scale: 1 }}
               transition={SPRING_BOUNCY}
-              className="flex flex-col items-center text-center"
+              className="relative flex flex-col items-center rounded-3xl px-8 py-2 text-center"
+              style={{
+                background:
+                  'radial-gradient(ellipse at center, rgba(7,13,31,0.72) 0%, rgba(7,13,31,0.32) 58%, transparent 100%)',
+              }}
             >
               <div className="sport-skew inline-flex items-center gap-2 rounded-md border border-amber-400/50 bg-slate-950/85 px-4 py-1 font-sport-ui text-[11px] font-bold tracking-widest text-amber-300 shadow-xl backdrop-blur-md">
                 <Trophy className="h-3.5 w-3.5 text-amber-400" />
@@ -1178,7 +1212,7 @@ export function App() {
                 </motion.button>
               </div>
 
-              {/* Primary Action Row: Single-Player Kickoff + Friend Multiplayer */}
+              {/* Primary Action Row: Clear Hero Single-Player CTA + Refined Secondary Multiplayer CTA */}
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <motion.button
                   type="button"
@@ -1189,7 +1223,7 @@ export function App() {
                     engineRef.current?.setMultiplayerRole('none');
                     engineRef.current?.startMatch();
                   }}
-                  className="cta-sheen sport-skew flex items-center gap-2.5 rounded-xl border border-sky-300/60 bg-gradient-to-r from-blue-600 via-sky-500 to-blue-600 px-11 py-3.5 font-sport-display text-xl font-bold text-white shadow-[0_6px_0_#1e3a8a,0_18px_38px_rgba(37,99,235,0.5)]"
+                  className="cta-sheen sport-skew flex h-13 items-center gap-2.5 rounded-xl border border-sky-300/70 bg-gradient-to-r from-blue-600 via-sky-500 to-blue-600 px-12 font-sport-display text-xl font-bold text-white shadow-[0_5px_0_#1e3a8a,0_18px_38px_rgba(37,99,235,0.5)]"
                 >
                   <Play className="h-5 w-5 fill-current" />
                   경기 시작
@@ -1197,16 +1231,16 @@ export function App() {
 
                 <motion.button
                   type="button"
-                  whileHover={{ scale: 1.04, y: -2 }}
-                  whileTap={{ scale: 0.96, y: 2 }}
+                  whileHover={{ scale: 1.03, y: -1 }}
+                  whileTap={{ scale: 0.96, y: 1 }}
                   transition={SPRING_SNAPPY}
                   onClick={() => {
                     setMpError(null);
                     setMpOpen(true);
                   }}
-                  className="sport-skew flex items-center gap-2 rounded-xl border border-emerald-400/55 bg-gradient-to-r from-emerald-600 to-teal-500 px-7 py-3.5 font-sport-display text-lg font-bold text-white shadow-[0_6px_0_#065f46,0_16px_32px_rgba(16,185,129,0.35)]"
+                  className="sport-skew flex h-13 items-center gap-2 rounded-xl border border-emerald-400/50 bg-slate-950/90 px-6 font-sport-display text-base font-bold text-emerald-300 shadow-[0_5px_0_#064e3b,0_12px_28px_rgba(2,6,23,0.45)] backdrop-blur-xl transition-colors hover:bg-emerald-950/80 hover:text-emerald-200"
                 >
-                  <Radio className="h-5 w-5" />
+                  <Radio className="h-4 w-4 text-emerald-400" />
                   친구와 멀티플레이
                 </motion.button>
               </div>
@@ -1223,15 +1257,17 @@ export function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
+            transition={{ duration: 0.14 }}
+            className="ds-backdrop fixed inset-0 z-40 flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ scale: 0.92, y: 20, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
               exit={{ scale: 0.94, y: 12, opacity: 0 }}
               transition={SPRING_SNAPPY}
-              className="w-full max-w-2xl rounded-2xl border border-white/15 bg-slate-950/96 p-6 text-white shadow-[0_28px_70px_rgba(2,6,23,0.8)] backdrop-blur-xl"
+              className="ds-modal relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl p-6 text-white"
             >
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-500 via-blue-400 to-rose-500" />
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/35 bg-sky-500/15 text-sky-400">
@@ -1258,170 +1294,237 @@ export function App() {
 
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {/* Home Team Locker Panel */}
-                <div className="rounded-xl border border-sky-400/20 bg-slate-900/80 p-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold tracking-wider text-sky-400">
-                      홈팀 (내 팀)
-                    </span>
-                    <ClubCrest clubId={draftRoster.blueClubId} primaryColor={hud.blueColor} size={28} />
-                  </div>
+                {(() => {
+                  const homePreset =
+                    CLUB_PRESETS.find((c) => c.id === draftRoster.blueClubId) ?? CLUB_PRESETS[0];
+                  return (
+                    <div className="ds-card rounded-xl border-sky-400/25 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <ClubCrest
+                            clubId={draftRoster.blueClubId}
+                            primaryColor={homePreset.homeKit.badgeColor}
+                            size={38}
+                          />
+                          <div>
+                            <div className="text-[11px] font-bold tracking-wider text-sky-400">
+                              홈팀 (내 팀)
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1">
+                              <span
+                                className="h-2.5 w-5 rounded-xs ring-1 ring-white/25"
+                                style={{ backgroundColor: homePreset.homeKit.primary }}
+                              />
+                              <span
+                                className="h-2.5 w-3 rounded-xs ring-1 ring-white/25"
+                                style={{ backgroundColor: homePreset.homeKit.secondary }}
+                              />
+                              <span
+                                className="h-2.5 w-2 rounded-xs ring-1 ring-white/25"
+                                style={{ backgroundColor: homePreset.homeKit.trim }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
 
-                  {/* Balanced 3x2 Club Crest Grid (zero orphan pill!) */}
-                  <div className="mt-2 grid grid-cols-3 gap-1.5">
-                    {CLUB_PRESETS.map((club) => {
-                      const sel = draftRoster.blueClubId === club.id;
-                      return (
-                        <button
-                          key={club.id}
-                          type="button"
-                          onClick={() => selectClubInModal('blue', club.id)}
-                          className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-all ${
-                            sel
-                              ? 'bg-sky-600 text-white shadow-md ring-1 ring-sky-300/70'
-                              : 'bg-slate-800/85 text-slate-300 hover:bg-slate-800 hover:text-white'
-                          }`}
-                        >
-                          <ClubCrest clubId={club.id} primaryColor={club.homeKit.badgeColor} size={16} />
-                          <span className="truncate">{club.shortName}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                      {/* Balanced 3x2 Club Crest Grid */}
+                      <div className="mt-3 grid grid-cols-3 gap-1.5">
+                        {CLUB_PRESETS.map((club) => {
+                          const sel = draftRoster.blueClubId === club.id;
+                          return (
+                            <button
+                              key={club.id}
+                              type="button"
+                              onClick={() => selectClubInModal('blue', club.id)}
+                              className={`flex h-8 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-bold transition-all ${
+                                sel
+                                  ? 'bg-sky-600 text-white shadow-md ring-1 ring-sky-300/70'
+                                  : 'bg-slate-800/85 text-slate-300 hover:bg-slate-800 hover:text-white'
+                              }`}
+                            >
+                              <ClubCrest clubId={club.id} primaryColor={club.homeKit.badgeColor} size={16} />
+                              <span className="truncate">{club.shortName}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                  <input
-                    type="text"
-                    value={draftRoster.blueTeamName}
-                    maxLength={12}
-                    aria-label="홈팀 이름"
-                    onChange={(e) =>
-                      applyRosterUpdate({ ...draftRoster, blueTeamName: e.target.value })
-                    }
-                    className="mt-3 w-full rounded-xl border border-white/15 bg-slate-950/90 px-3 py-2 text-sm font-bold text-white outline-none focus:border-sky-400"
-                  />
-
-                  <div className="mt-3 space-y-2">
-                    {draftRoster.bluePlayers.map((p, idx) => (
-                      <div key={p.id} className="flex items-center gap-2">
-                        <span className="w-12 shrink-0 text-[11px] font-bold text-slate-400">
-                          {ROLE_LABELS[p.role]}
-                        </span>
+                      <div className="mt-3">
+                        <label className="mb-1 block text-[10px] font-bold text-slate-400">
+                          팀 이름
+                        </label>
                         <input
                           type="text"
-                          inputMode="numeric"
-                          maxLength={2}
-                          value={numberDrafts[p.id] ?? String(p.number)}
-                          aria-label={`홈팀 ${ROLE_LABELS[p.role]} 등번호`}
-                          onChange={(e) => {
-                            const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
-                            setNumberDrafts((prev) => ({ ...prev, [p.id]: digits }));
-                          }}
-                          onBlur={(e) => commitPlayerNumber('bluePlayers', idx, e.target.value)}
-                          className="font-sport-num w-12 shrink-0 rounded-lg border border-white/15 bg-slate-950 px-1.5 py-1 text-center text-base font-black text-sky-400 outline-none focus:border-sky-400"
-                        />
-                        <input
-                          type="text"
-                          value={p.name}
-                          maxLength={10}
-                          aria-label={`홈팀 ${ROLE_LABELS[p.role]} 이름`}
-                          onChange={(e) => handlePlayerName('bluePlayers', idx, e.target.value)}
-                          className="min-w-0 flex-1 rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs font-bold text-slate-100 outline-none focus:border-sky-400"
+                          value={draftRoster.blueTeamName}
+                          maxLength={12}
+                          aria-label="홈팀 이름"
+                          onChange={(e) =>
+                            applyRosterUpdate({ ...draftRoster, blueTeamName: e.target.value })
+                          }
+                          className="ds-input h-9 w-full rounded-xl px-3 text-sm font-bold"
                         />
                       </div>
-                    ))}
-                  </div>
-                </div>
+
+                      <div className="mt-3 space-y-2">
+                        {draftRoster.bluePlayers.map((p, idx) => (
+                          <div key={p.id} className="flex items-center gap-2">
+                            <span className="w-12 shrink-0 text-[11px] font-bold text-slate-400">
+                              {ROLE_LABELS[p.role]}
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={2}
+                              value={numberDrafts[p.id] ?? String(p.number)}
+                              aria-label={`홈팀 ${ROLE_LABELS[p.role]} 등번호`}
+                              onChange={(e) => {
+                                const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                                setNumberDrafts((prev) => ({ ...prev, [p.id]: digits }));
+                              }}
+                              onBlur={(e) => commitPlayerNumber('bluePlayers', idx, e.target.value)}
+                              className="ds-input font-sport-num h-8 w-12 shrink-0 rounded-lg px-1.5 text-center text-base font-black text-sky-400"
+                            />
+                            <input
+                              type="text"
+                              value={p.name}
+                              maxLength={10}
+                              aria-label={`홈팀 ${ROLE_LABELS[p.role]} 이름`}
+                              onChange={(e) => handlePlayerName('bluePlayers', idx, e.target.value)}
+                              className="ds-input h-8 min-w-0 flex-1 rounded-lg px-2.5 text-xs font-bold"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Away Team Locker Panel */}
-                <div className="rounded-xl border border-rose-400/20 bg-slate-900/80 p-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold tracking-wider text-rose-400">
-                      어웨이팀 (AI 상대)
-                    </span>
-                    <ClubCrest clubId={draftRoster.redClubId} primaryColor={hud.redColor} size={28} />
-                  </div>
+                {(() => {
+                  const awayPreset =
+                    CLUB_PRESETS.find((c) => c.id === draftRoster.redClubId) ?? CLUB_PRESETS[1];
+                  return (
+                    <div className="ds-card rounded-xl border-rose-400/25 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <ClubCrest
+                            clubId={draftRoster.redClubId}
+                            primaryColor={awayPreset.homeKit.badgeColor}
+                            size={38}
+                          />
+                          <div>
+                            <div className="text-[11px] font-bold tracking-wider text-rose-400">
+                              어웨이팀 (AI 상대)
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1">
+                              <span
+                                className="h-2.5 w-5 rounded-xs ring-1 ring-white/25"
+                                style={{ backgroundColor: awayPreset.homeKit.primary }}
+                              />
+                              <span
+                                className="h-2.5 w-3 rounded-xs ring-1 ring-white/25"
+                                style={{ backgroundColor: awayPreset.homeKit.secondary }}
+                              />
+                              <span
+                                className="h-2.5 w-2 rounded-xs ring-1 ring-white/25"
+                                style={{ backgroundColor: awayPreset.homeKit.trim }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
 
-                  {/* Balanced 3x2 Club Crest Grid */}
-                  <div className="mt-2 grid grid-cols-3 gap-1.5">
-                    {CLUB_PRESETS.map((club) => {
-                      const sel = draftRoster.redClubId === club.id;
-                      return (
-                        <button
-                          key={club.id}
-                          type="button"
-                          onClick={() => selectClubInModal('red', club.id)}
-                          className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-all ${
-                            sel
-                              ? 'bg-rose-600 text-white shadow-md ring-1 ring-rose-300/70'
-                              : 'bg-slate-800/85 text-slate-300 hover:bg-slate-800 hover:text-white'
-                          }`}
-                        >
-                          <ClubCrest clubId={club.id} primaryColor={club.homeKit.badgeColor} size={16} />
-                          <span className="truncate">{club.shortName}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                      {/* Balanced 3x2 Club Crest Grid */}
+                      <div className="mt-3 grid grid-cols-3 gap-1.5">
+                        {CLUB_PRESETS.map((club) => {
+                          const sel = draftRoster.redClubId === club.id;
+                          return (
+                            <button
+                              key={club.id}
+                              type="button"
+                              onClick={() => selectClubInModal('red', club.id)}
+                              className={`flex h-8 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-bold transition-all ${
+                                sel
+                                  ? 'bg-rose-600 text-white shadow-md ring-1 ring-rose-300/70'
+                                  : 'bg-slate-800/85 text-slate-300 hover:bg-slate-800 hover:text-white'
+                              }`}
+                            >
+                              <ClubCrest clubId={club.id} primaryColor={club.homeKit.badgeColor} size={16} />
+                              <span className="truncate">{club.shortName}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                  <input
-                    type="text"
-                    value={draftRoster.redTeamName}
-                    maxLength={12}
-                    aria-label="어웨이팀 이름"
-                    onChange={(e) =>
-                      applyRosterUpdate({ ...draftRoster, redTeamName: e.target.value })
-                    }
-                    className="mt-3 w-full rounded-xl border border-white/15 bg-slate-950/90 px-3 py-2 text-sm font-bold text-white outline-none focus:border-rose-400"
-                  />
-
-                  <div className="mt-3 space-y-2">
-                    {draftRoster.redPlayers.map((p, idx) => (
-                      <div key={p.id} className="flex items-center gap-2">
-                        <span className="w-12 shrink-0 text-[11px] font-bold text-slate-400">
-                          {ROLE_LABELS[p.role]}
-                        </span>
+                      <div className="mt-3">
+                        <label className="mb-1 block text-[10px] font-bold text-slate-400">
+                          팀 이름
+                        </label>
                         <input
                           type="text"
-                          inputMode="numeric"
-                          maxLength={2}
-                          value={numberDrafts[p.id] ?? String(p.number)}
-                          aria-label={`어웨이팀 ${ROLE_LABELS[p.role]} 등번호`}
-                          onChange={(e) => {
-                            const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
-                            setNumberDrafts((prev) => ({ ...prev, [p.id]: digits }));
-                          }}
-                          onBlur={(e) => commitPlayerNumber('redPlayers', idx, e.target.value)}
-                          className="font-sport-num w-12 shrink-0 rounded-lg border border-white/15 bg-slate-950 px-1.5 py-1 text-center text-base font-black text-rose-400 outline-none focus:border-rose-400"
-                        />
-                        <input
-                          type="text"
-                          value={p.name}
-                          maxLength={10}
-                          aria-label={`어웨이팀 ${ROLE_LABELS[p.role]} 이름`}
-                          onChange={(e) => handlePlayerName('redPlayers', idx, e.target.value)}
-                          className="min-w-0 flex-1 rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs font-bold text-slate-100 outline-none focus:border-rose-400"
+                          value={draftRoster.redTeamName}
+                          maxLength={12}
+                          aria-label="어웨이팀 이름"
+                          onChange={(e) =>
+                            applyRosterUpdate({ ...draftRoster, redTeamName: e.target.value })
+                          }
+                          className="ds-input h-9 w-full rounded-xl px-3 text-sm font-bold"
                         />
                       </div>
-                    ))}
-                  </div>
-                </div>
+
+                      <div className="mt-3 space-y-2">
+                        {draftRoster.redPlayers.map((p, idx) => (
+                          <div key={p.id} className="flex items-center gap-2">
+                            <span className="w-12 shrink-0 text-[11px] font-bold text-slate-400">
+                              {ROLE_LABELS[p.role]}
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={2}
+                              value={numberDrafts[p.id] ?? String(p.number)}
+                              aria-label={`어웨이팀 ${ROLE_LABELS[p.role]} 등번호`}
+                              onChange={(e) => {
+                                const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                                setNumberDrafts((prev) => ({ ...prev, [p.id]: digits }));
+                              }}
+                              onBlur={(e) => commitPlayerNumber('redPlayers', idx, e.target.value)}
+                              className="ds-input font-sport-num h-8 w-12 shrink-0 rounded-lg px-1.5 text-center text-base font-black text-rose-400"
+                            />
+                            <input
+                              type="text"
+                              value={p.name}
+                              maxLength={10}
+                              aria-label={`어웨이팀 ${ROLE_LABELS[p.role]} 이름`}
+                              onChange={(e) => handlePlayerName('redPlayers', idx, e.target.value)}
+                              className="ds-input h-8 min-w-0 flex-1 rounded-lg px-2.5 text-xs font-bold"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
-              <div className="mt-5 flex items-center justify-between">
+              {/* Matched h-11 Footer Buttons */}
+              <div className="mt-5 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={resetDefaultRoster}
-                  className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-bold text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+                  className="flex h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-bold text-slate-200 transition-colors hover:bg-white/15 hover:text-white"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   기본값 복원
                 </button>
                 <motion.button
                   type="button"
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.96 }}
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.97 }}
                   transition={SPRING_SNAPPY}
                   onClick={() => setRosterOpen(false)}
-                  className="sport-skew flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-6 py-2.5 font-sport-display text-sm font-bold text-white shadow-lg"
+                  className="cta-sheen flex h-11 items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-7 font-sport-display text-sm font-bold text-white shadow-lg"
                 >
                   <Check className="h-4 w-4" />
                   적용 완료
@@ -1440,29 +1543,43 @@ export function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+            transition={{ duration: 0.14 }}
+            className="ds-backdrop fixed inset-0 z-30 flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ scale: 0.9, y: 18, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
               exit={{ scale: 0.92, y: 12, opacity: 0 }}
               transition={SPRING_SNAPPY}
-              className="w-full max-w-xs rounded-2xl border border-white/15 bg-slate-950/95 p-6 text-center text-white shadow-2xl backdrop-blur-xl"
+              className="ds-modal relative w-full max-w-xs overflow-hidden rounded-2xl p-6 text-center text-white"
             >
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-500 to-blue-500" />
               <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-sky-400/35 bg-sky-500/15 text-sky-400">
                 <Pause className="h-5 w-5" />
               </div>
               <h2 className="sport-skew mt-3 font-sport-display text-2xl font-bold text-white">
                 일시정지
               </h2>
-              <div className="mt-5 flex flex-col gap-2.5">
+              <div className="ds-card mt-3 flex flex-col items-center gap-1 rounded-xl px-3 py-2.5 text-xs font-bold">
+                <div className="flex items-center justify-center gap-3">
+                  <span className="truncate text-sky-300">{hud.roster.blueTeamName}</span>
+                  <span className="font-sport-num text-lg font-black text-white">
+                    {hud.blueScore} : {hud.redScore}
+                  </span>
+                  <span className="truncate text-rose-300">{hud.roster.redTeamName}</span>
+                </div>
+                <span className="font-sport-num text-[11px] font-bold tracking-wider text-emerald-300">
+                  {hud.isOvertime ? '골든골 연장' : `남은 시간 ${formatClock(hud.timeRemaining)}`}
+                </span>
+              </div>
+              <div className="mt-4 flex flex-col gap-2.5">
                 <motion.button
                   type="button"
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.96 }}
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.97 }}
                   transition={SPRING_SNAPPY}
                   onClick={() => engineRef.current?.togglePause()}
-                  className="sport-skew flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 py-3 font-sport-display text-base font-bold text-white shadow-lg"
+                  className="cta-sheen flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 font-sport-display text-sm font-bold text-white shadow-lg"
                 >
                   <Play className="h-4 w-4 fill-current" />
                   계속하기
@@ -1470,10 +1587,10 @@ export function App() {
                 <motion.button
                   type="button"
                   whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.96 }}
+                  whileTap={{ scale: 0.97 }}
                   transition={SPRING_SNAPPY}
                   onClick={() => engineRef.current?.startMatch()}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-bold text-slate-200 hover:bg-white/10"
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/8 text-xs font-bold text-slate-100 transition-colors hover:bg-white/15"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   다시 시작
@@ -1481,7 +1598,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => engineRef.current?.returnToTitle()}
-                  className="w-full py-2 text-xs font-bold text-slate-400 transition-colors hover:text-white"
+                  className="flex h-11 w-full items-center justify-center rounded-xl border border-white/10 bg-white/4 text-xs font-bold text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
                 >
                   처음으로
                 </button>
@@ -1502,15 +1619,16 @@ export function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
+            className="ds-backdrop fixed inset-0 z-30 flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ scale: 0.9, y: 24, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
               exit={{ scale: 0.92, opacity: 0 }}
               transition={SPRING_BOUNCY}
-              className="w-full max-w-lg rounded-2xl border border-white/15 bg-slate-950/96 p-6 text-center text-white shadow-[0_28px_70px_rgba(2,6,23,0.85)] backdrop-blur-xl"
+              className="ds-modal relative max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6 text-center text-white"
             >
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-400 via-sky-400 to-rose-400" />
               {/* Broadcast Full-Time Header */}
               <div className="flex items-center justify-between text-[11px] font-bold">
                 <span className="rounded-md border border-white/10 bg-white/5 px-2.5 py-0.5 text-slate-300">
@@ -1532,7 +1650,7 @@ export function App() {
               </h2>
 
               {/* Bespoke Crest Head-to-Head Broadcast Scoreboard */}
-              <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-900/90 px-4 py-3">
+              <div className="ds-card mt-3.5 flex items-center justify-between gap-3 rounded-xl px-4 py-3">
                 <div className="flex flex-1 items-center gap-2.5">
                   <ClubCrest clubId={hud.roster.blueClubId} primaryColor={hud.blueColor} size={40} />
                   <div className="min-w-0 text-left">
@@ -1562,8 +1680,8 @@ export function App() {
                 </div>
               </div>
 
-              {/* Match MVP (Man of the Match) & Career Streak Row */}
-              <div className="mt-3 grid grid-cols-2 gap-2.5 text-left">
+              {/* Match MVP & Career Division Progress Row */}
+              <div className="mt-3 grid grid-cols-1 gap-2.5 text-left sm:grid-cols-2">
                 {(() => {
                   const mvpIsBlue = hud.winner === 'blue';
                   const mvpPlayer = mvpIsBlue
@@ -1576,7 +1694,7 @@ export function App() {
                       (mvpIsBlue ? hud.stats.blueOnTarget : hud.stats.redOnTarget) * 0.1
                   ).toFixed(1);
                   return (
-                    <div className="flex items-center gap-2.5 rounded-xl border border-amber-400/25 bg-gradient-to-r from-amber-500/10 to-slate-900/90 px-3 py-2">
+                    <div className="flex items-center gap-2.5 rounded-xl border border-amber-400/25 bg-gradient-to-r from-amber-500/12 to-slate-900/90 px-3 py-2.5">
                       <Award className="h-5 w-5 shrink-0 text-amber-400" />
                       <div className="min-w-0 flex-1">
                         <div className="text-[10px] font-bold text-amber-300">경기 MVP</div>
@@ -1591,18 +1709,33 @@ export function App() {
                   );
                 })()}
 
-                <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-900/90 px-3 py-2">
-                  <div>
-                    <div className="text-[10px] font-bold text-slate-400">블리츠 커리어</div>
-                    <div className="text-xs font-bold text-white">
-                      {career.wins}승 / {career.matches}경기
+                {(() => {
+                  const tier = getTrophyTier(career.wins);
+                  return (
+                    <div className="ds-card flex flex-col justify-center rounded-xl px-3 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[10px] font-bold text-slate-400">
+                          커리어 {career.wins}승/{career.matches}전
+                        </div>
+                        <div className="flex items-center gap-1 rounded-md bg-orange-500/20 px-1.5 py-0.5 text-orange-300">
+                          <Flame className="h-3 w-3" />
+                          <span className="font-sport-num text-xs font-black">{career.streak}연승</span>
+                        </div>
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300"
+                          style={{ width: `${tier.progressPct}%` }}
+                        />
+                      </div>
+                      <div className="mt-1 text-[9px] font-bold text-slate-400">
+                        {tier.nextLabel
+                          ? `${tier.nextLabel}까지 ${tier.winsToNext}승 남음`
+                          : '최고 디비전 달성!'}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-1 rounded-md bg-orange-500/20 px-2 py-0.5 text-orange-300">
-                    <Flame className="h-3.5 w-3.5" />
-                    <span className="font-sport-num text-sm font-black">{career.streak}연승</span>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               {/* Animated Spring Split Stat Bars */}
@@ -1613,42 +1746,45 @@ export function App() {
                 <StatBar label="특수 슛" left={String(hud.stats.bluePowerShots)} right={String(hud.stats.redPowerShots)} lv={hud.stats.bluePowerShots} rv={hud.stats.redPowerShots} />
               </div>
 
-              {/* Quick Difficulty Rematch Selector */}
-              <div className="mt-4 flex items-center justify-center gap-1.5">
-                {(['amateur', 'pro', 'worldclass'] as Difficulty[]).map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => engineRef.current?.setDifficulty(d)}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                      hud.difficulty === d
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-white/5 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {DIFFICULTY_CONFIGS[d].label}
-                  </button>
-                ))}
+              {/* Quick Difficulty Rematch Selector with Clear Label */}
+              <div className="mt-4 flex flex-col items-center gap-1.5">
+                <span className="text-[10px] font-bold text-slate-400">다음 경기 난이도</span>
+                <div className="flex items-center gap-1.5">
+                  {(['amateur', 'pro', 'worldclass'] as Difficulty[]).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => engineRef.current?.setDifficulty(d)}
+                      className={`h-9 rounded-xl px-3.5 text-xs font-bold transition-colors ${
+                        hud.difficulty === d
+                          ? 'bg-amber-400 text-slate-950 shadow'
+                          : 'border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {DIFFICULTY_CONFIGS[d].label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-3">
                 <motion.button
                   type="button"
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.96 }}
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.97 }}
                   transition={SPRING_SNAPPY}
                   onClick={() => engineRef.current?.returnToTitle()}
-                  className="rounded-xl border border-white/15 bg-white/5 py-3 text-xs font-bold text-slate-200 hover:bg-white/10"
+                  className="h-12 rounded-xl border border-white/15 bg-white/8 text-xs font-bold text-slate-100 transition-colors hover:bg-white/15"
                 >
                   처음으로
                 </motion.button>
                 <motion.button
                   type="button"
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.96 }}
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.97 }}
                   transition={SPRING_SNAPPY}
                   onClick={() => engineRef.current?.startMatch()}
-                  className="cta-sheen sport-skew flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-sky-500 to-blue-600 py-3 font-sport-display text-base font-bold text-white shadow-[0_5px_0_#1e3a8a]"
+                  className="cta-sheen flex h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-sky-500 to-blue-600 font-sport-display text-base font-bold text-white shadow-[0_4px_0_#1e3a8a]"
                 >
                   <RotateCcw className="h-4 w-4" />
                   다시 경기
@@ -1676,6 +1812,15 @@ export function App() {
         onChangeDuration={handleMpDuration}
       />
 
+      {/* Dedicated Sports Broadcast Auth / Login Modal */}
+      <AuthModal
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        user={user}
+        onGoogleLogin={handleGoogleLogin}
+        onLogout={handleGoogleLogout}
+      />
+
       {/* Peer Disconnect Recovery Modal */}
       <DisconnectModal open={peerDisconnected} onReturnLobby={handleDisconnectReturn} />
     </div>
@@ -1693,8 +1838,8 @@ function KeyRow({
 }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="text-slate-400">{label}</span>
-      <span className={`font-bold ${accent}`}>{keys}</span>
+      <span className="text-slate-300">{label}</span>
+      <kbd className={`ds-kbd ${accent}`}>{keys}</kbd>
     </div>
   );
 }

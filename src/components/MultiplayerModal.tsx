@@ -35,7 +35,7 @@ interface MultiplayerModalProps {
   onChangeDuration: (dur: MatchDurationOption) => void;
 }
 
-const SPRING_SNAPPY = { type: 'spring' as const, stiffness: 460, damping: 28, mass: 0.8 };
+const SPRING_SNAPPY = { type: 'spring' as const, stiffness: 540, damping: 32, mass: 0.68 };
 
 export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   open,
@@ -106,15 +106,17 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+          transition={{ duration: 0.14 }}
+          className="ds-backdrop fixed inset-0 z-40 flex items-center justify-center p-4"
         >
           <motion.div
             initial={{ scale: 0.92, y: 20, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.94, y: 12, opacity: 0 }}
             transition={SPRING_SNAPPY}
-            className="w-full max-w-2xl rounded-2xl border border-white/15 bg-slate-950/96 p-6 text-white shadow-[0_28px_70px_rgba(2,6,23,0.85)] backdrop-blur-xl"
+            className="ds-modal relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl p-6 text-white"
           >
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-400 via-sky-400 to-blue-500" />
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-3">
@@ -122,7 +124,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   <Radio className="h-5 w-5" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="sport-skew font-sport-display text-xl font-bold text-white">
                       친구와 실시간 멀티플레이
                     </h2>
@@ -130,11 +132,11 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                       className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold ${
                         transport === 'firebase'
                           ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40'
-                          : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40'
+                          : 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40'
                       }`}
                     >
                       <Wifi className="h-3 w-3" />
-                      {transport === 'firebase' ? 'Firebase 실시간 서버' : '로컬 데모 동기화'}
+                      {transport === 'firebase' ? '실시간 온라인 서버' : '로컬 멀티 탭 모드'}
                     </span>
                   </div>
                   <p className="text-[11px] font-medium text-slate-400">
@@ -201,11 +203,19 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               </div>
             ) : null}
 
-            {/* Step 1: Create or Join Room */}
+            {/* Step 1 / Step 2 Animated Content */}
+            <AnimatePresence mode="wait">
             {!room ? (
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <motion.div
+                key="mp-step-entry"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={SPRING_SNAPPY}
+                className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2"
+              >
                 {/* Create Room Card */}
-                <div className="flex flex-col justify-between rounded-xl border border-sky-400/25 bg-slate-900/85 p-5">
+                <div className="ds-card flex flex-col justify-between rounded-xl border-sky-400/25 p-5">
                   <div>
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400">
                       <PlusCircle className="h-5 w-5" />
@@ -223,7 +233,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.97 }}
                     onClick={() => void handleCreate()}
-                    className="sport-skew mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 py-3 font-sport-display text-sm font-bold text-white shadow-lg disabled:opacity-50"
+                    className="cta-sheen mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 font-sport-display text-sm font-bold text-white shadow-lg disabled:opacity-50"
                   >
                     <PlusCircle className="h-4 w-4" />
                     초대 코드 생성하기
@@ -233,7 +243,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 {/* Join Room Card */}
                 <form
                   onSubmit={(e) => void handleJoin(e)}
-                  className="flex flex-col justify-between rounded-xl border border-emerald-400/25 bg-slate-900/85 p-5"
+                  className="ds-card flex flex-col justify-between rounded-xl border-emerald-400/25 p-5"
                 >
                   <div>
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
@@ -250,9 +260,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                       value={joinCode}
                       maxLength={6}
                       onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                      placeholder="예: A7K9"
+                      placeholder="초대 코드 (예: A7K9)"
                       aria-label="방 초대 코드 입력"
-                      className="font-sport-num mt-3 w-full rounded-xl border border-white/15 bg-slate-950 px-4 py-2.5 text-center text-2xl font-black tracking-[0.28em] text-emerald-300 uppercase outline-none placeholder:text-slate-600 focus:border-emerald-400"
+                      className="ds-input font-sport-num mt-3 h-11 w-full rounded-xl px-4 text-center text-xl font-black tracking-[0.22em] text-emerald-300 uppercase placeholder:font-sport-ui placeholder:text-xs placeholder:font-medium placeholder:tracking-normal placeholder:text-slate-500"
                     />
                   </div>
                   <motion.button
@@ -260,37 +270,56 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     disabled={busy || joinCode.trim().length < 4}
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.97 }}
-                    className="sport-skew mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 py-3 font-sport-display text-sm font-bold text-white shadow-lg disabled:opacity-45"
+                    className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 font-sport-display text-sm font-bold text-slate-950 shadow-lg disabled:opacity-45"
                   >
                     방 입장하기
                   </motion.button>
                 </form>
-              </div>
+              </motion.div>
             ) : (
               /* Step 2: Live Room Waiting Lobby */
-              <div className="mt-4 space-y-4">
-                {/* Room Code Copy Banner */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-500/15 via-slate-900 to-slate-900 px-4 py-3">
-                  <div>
-                    <div className="text-[10px] font-bold tracking-wider text-amber-300">
-                      방 초대 코드 (친구에게 공유)
+              <motion.div
+                key="mp-step-lobby"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={SPRING_SNAPPY}
+                className="mt-4 space-y-4"
+              >
+                {/* Cleanly Separated Invite Code Banner & Match Time Row */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-500/15 via-slate-900 to-slate-900 px-4 py-3">
+                    <div>
+                      <div className="text-[10px] font-bold tracking-wider text-amber-300">
+                        방 초대 코드
+                      </div>
+                      <div className="font-sport-num text-3xl font-black leading-none tracking-[0.24em] text-white">
+                        {room.code}
+                      </div>
                     </div>
-                    <div className="font-sport-num text-3xl font-black tracking-[0.25em] text-white">
-                      {room.code}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy()}
+                      className="flex h-10 items-center gap-1.5 rounded-xl bg-amber-400 px-4 text-xs font-extrabold text-slate-950 shadow transition-colors hover:bg-amber-300"
+                    >
+                      {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                      {copied ? '복사 완료!' : '코드 복사'}
+                    </button>
                   </div>
-                  <div className="flex items-center gap-2">
+
+                  <div className="ds-card flex flex-col justify-center rounded-xl px-4 py-2.5">
+                    <div className="text-[10px] font-bold text-slate-400">경기 시간</div>
                     {role === 'host' ? (
-                      <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-slate-950/80 p-1">
+                      <div className="mt-1 flex items-center gap-1">
                         {([90, 30] as MatchDurationOption[]).map((sec) => (
                           <button
                             key={sec}
                             type="button"
                             onClick={() => onChangeDuration(sec)}
-                            className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${
+                            className={`h-8 rounded-lg px-3 text-xs font-bold transition-colors ${
                               room.matchDuration === sec
                                 ? 'bg-sky-600 text-white'
-                                : 'text-slate-400 hover:text-white'
+                                : 'bg-white/5 text-slate-400 hover:text-white'
                             }`}
                           >
                             {sec}초
@@ -298,18 +327,10 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                         ))}
                       </div>
                     ) : (
-                      <span className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-bold text-slate-200">
-                        경기 시간 {room.matchDuration}초
-                      </span>
+                      <div className="mt-1 font-sport-num text-lg font-extrabold text-white">
+                        {room.matchDuration}초
+                      </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => void handleCopy()}
-                      className="flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow hover:bg-amber-300"
-                    >
-                      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      {copied ? '복사 완료!' : '코드 복사'}
-                    </button>
                   </div>
                 </div>
 
@@ -475,12 +496,12 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   </div>
                 </div>
 
-                {/* Lobby Footer Controls */}
-                <div className="flex items-center justify-between pt-1">
+                {/* Lobby Footer Controls (Matched h-11 Heights!) */}
+                <div className="flex items-center justify-between gap-3 pt-1">
                   <button
                     type="button"
                     onClick={() => void onLeaveRoom()}
-                    className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs font-bold text-slate-300 hover:bg-white/10 hover:text-white"
+                    className="flex h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-bold text-slate-200 transition-colors hover:bg-white/15 hover:text-white"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                     방 나가기
@@ -488,21 +509,22 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
                   <motion.button
                     type="button"
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.96 }}
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.97 }}
                     onClick={onToggleReady}
-                    className={`sport-skew flex items-center gap-2 rounded-xl px-8 py-3 font-sport-display text-base font-bold shadow-lg ${
+                    className={`flex h-11 items-center gap-2 rounded-xl px-7 font-sport-display text-sm font-bold shadow-lg ${
                       mySlot?.ready
-                        ? 'bg-slate-700 text-slate-200'
-                        : 'bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950'
+                        ? 'border border-white/15 bg-slate-800 text-slate-200'
+                        : 'cta-sheen bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950'
                     }`}
                   >
                     <Check className="h-4 w-4" />
                     {mySlot?.ready ? '준비 취소' : '준비 완료 (READY)'}
                   </motion.button>
                 </div>
-              </div>
+              </motion.div>
             )}
+            </AnimatePresence>
           </motion.div>
         </motion.div>
       ) : null}
