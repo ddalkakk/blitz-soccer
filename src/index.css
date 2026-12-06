@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+/* 1. Sports Display Font: 넥슨 풋볼고딕 (NEXON Football Gothic) */
+@font-face {
+  font-family: 'NexonFootballGothic';
+  src: url('https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_20-04@2.1/NEXONFootballGothicBA1.woff') format('woff');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 2. Game UI Font: 지마켓 산스 (Gmarket Sans) */
+@font-face {
+  font-family: 'GmarketSans';
+  src: url('https://fastly.jsdelivr.net/gh/webfontworld/gmarket/GmarketSansMedium.woff2') format('woff2'),
+       url('https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_2001@1.1/GmarketSansMedium.woff') format('woff');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'GmarketSans';
+  src: url('https://fastly.jsdelivr.net/gh/webfontworld/gmarket/GmarketSansBold.woff2') format('woff2'),
+       url('https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_2001@1.1/GmarketSansBold.woff') format('woff');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@layer base {
+  :root {
+    --font-sport-display: 'NexonFootballGothic', 'Black Han Sans', sans-serif;
+    --font-sport-num: 'Barlow Condensed', 'Chakra Petch', sans-serif;
+    --font-sport-ui: 'GmarketSans', -apple-system, sans-serif;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sport-ui);
+    background-color: #eaf1f9;
+    color: #0f172a;
+    user-select: none;
+    word-break: keep-all;
+  }
+}
+
+.font-sport-display {
+  font-family: var(--font-sport-display);
+  letter-spacing: -0.02em;
+}
+
+.font-sport-num {
+  font-family: var(--font-sport-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.font-sport-ui {
+  font-family: var(--font-sport-ui);
+}
+
+.sport-skew {
+  transform: skewX(-7deg);
+}
+
+/* High-impact broadcast outline text for 3D legibility */
+.sport-title-stroke {
+  text-shadow:
+    0 5px 0 #ffffff,
+    0 -2px 0 #ffffff,
+    3px 0 0 #ffffff,
+    -3px 0 0 #ffffff,
+    0 14px 28px rgba(15, 23, 42, 0.22);
+}
+
+.sport-goal-stroke {
+  text-shadow:
+    0 7px 0 #ffffff,
+    0 -3px 0 #ffffff,
+    4px 0 0 #ffffff,
+    -4px 0 0 #ffffff,
+    0 18px 36px rgba(15, 23, 42, 0.3);
+}
+
+@keyframes sheenSweep {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+
+.cta-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.cta-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.42),
+    transparent
+  );
+  animation: sheenSweep 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  pointer-events: none;
+}
+
+/* Commercial White-Tone Sports Broadcast Surfaces */
+.broadcast-surface {
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(226, 232, 240, 0.95);
+  box-shadow:
+    0 12px 32px rgba(15, 23, 42, 0.1),
+    0 2px 6px rgba(15, 23, 42, 0.05);
+}
+
+.broadcast-panel {
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1.5px solid #e2e8f0;
+  box-shadow:
+    0 24px 60px rgba(15, 23, 42, 0.16),
+    0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.btn-primary-3d {
+  box-shadow:
+    0 5px 0 #1d4ed8,
+    0 14px 28px rgba(37, 99, 235, 0.3);
+}
+
+.btn-secondary-3d {
+  box-shadow: 0 3px 0 #cbd5e1;
+}
