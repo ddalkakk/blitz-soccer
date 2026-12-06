@@ -7,8 +7,10 @@ import {
   ChevronRight,
   Flame,
   HelpCircle,
+  LogOut,
   Pause,
   Play,
+  Radio,
   RotateCcw,
   Trophy,
   Users,
@@ -18,6 +20,14 @@ import {
 } from 'lucide-react';
 import { Soccer3DEngine } from './game/engine3d';
 import { ClubCrest } from './components/ClubCrest';
+import { DisconnectModal, MultiplayerModal } from './components/MultiplayerModal';
+import {
+  signInWithGoogle,
+  signOutGoogle,
+  subscribeAuth,
+  UserProfile,
+} from './services/firebase';
+import { MultiplayerRole, MultiplayerSession, RoomData } from './services/multiplayer';
 import {
   CLUB_PRESETS,
   DEFAULT_ROSTER,
@@ -125,6 +135,7 @@ function getTrophyTier(wins: number): { label: string; color: string } {
 export function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<Soccer3DEngine | null>(null);
+  const mpSessionRef = useRef<MultiplayerSession | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [rosterOpen, setRosterOpen] = useState(false);
   const [keyGuideOpen, setKeyGuideOpen] = useState(false);
@@ -133,6 +144,21 @@ export function App() {
   const [draftRoster, setDraftRoster] = useState<RosterConfig>(DEFAULT_ROSTER);
   const [numberDrafts, setNumberDrafts] = useState<Record<string, string>>({});
 
+  // Google Auth & Real-Time Multiplayer State
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [mpOpen, setMpOpen] = useState(false);
+  const [mpRoom, setMpRoom] = useState<RoomData | null>(null);
+  const [mpRole, setMpRole] = useState<MultiplayerRole>('none');
+  const [mpError, setMpError] = useState<string | null>(null);
+  const [peerDisconnected, setPeerDisconnected] = useState(false);
+  const mpStartedRef = useRef(false);
+
+  useEffect(() => {
+    return subscribeAuth((profile) => {
+      setUser(profile);
+    });
+  }, []);
+
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
@@ -140,13 +166,168 @@ export function App() {
       setHud(snapshot);
     });
     engineRef.current = engine;
+
+    const session = new MultiplayerSession();
+    mpSessionRef.current = session;
+
+    engine.setMultiplayerCallbacks({
+      onHostEmitState: (state) => session.sendHostState(state),
+      onGuestEmitInput: (input) => session.sendGuestInput(input),
+    });
+
+    session.setHandlers({
+      onRoomUpdate: (room) => {
+        setMpRoom(room ? { ...room } : null);
+        if (!room) {
+          setMpRole('none');
+          mpStartedRef.current = false;
+          return;
+        }
+        // Sync selected clubs into 3D preview immediately
+        engine.selectClub('blue', room.host.clubId);
+        if (room.guest) {
+          engine.selectClub('red', room.guest.clubId);
+        }
+        engine.setMatchDuration(room.matchDuration);
+
+        // Both READY -> Host launches authoritative 3D match!
+        if (
+          session.role === 'host' &&
+          room.status === 'lobby' &&
+          room.host.ready &&
+          room.guest?.ready &&
+          !mpStartedRef.current
+        ) {
+          mpStartedRef.current = true;
+          engine.setMultiplayerRole('host');
+          setMpOpen(false);
+          void session.setRoomStatus('playing', room.matchDuration);
+          engine.startMatch();
+        }
+
+        // Guest joins live match once Host switches room to 'playing'
+        if (session.role === 'guest' && room.status === 'playing' && !mpStartedRef.current) {
+          mpStartedRef.current = true;
+          engine.setMultiplayerRole('guest');
+          setMpOpen(false);
+          engine.startMatch();
+        }
+      },
+      onGuestInput: (input) => engine.applyRemoteGuestInput(input),
+      onStateSync: (state) => engine.applyRemoteHostState(state),
+      onPeerDisconnected: () => {
+        setPeerDisconnected(true);
+        mpStartedRef.current = false;
+        engine.setMultiplayerRole('none');
+      },
+    });
+
     engine.startLoop();
 
     return () => {
+      void session.leaveRoom();
       engine.destroy();
       engineRef.current = null;
     };
   }, []);
+
+  const handleGoogleLogin = async () => {
+    try {
+      setMpError(null);
+      await signInWithGoogle();
+    } catch {
+      setMpError('로그인을 완료하지 못했습니다. 다시 시도해 주세요.');
+    }
+  };
+
+  const handleGoogleLogout = async () => {
+    await signOutGoogle();
+  };
+
+  const getActivePlayerIdentity = () => {
+    if (user) {
+      return {
+        uid: user.uid,
+        name: user.displayName,
+        photoURL: user.photoURL,
+      };
+    }
+    return {
+      uid: `guest-${Math.random().toString(36).slice(2, 7)}`,
+      name: '게스트 감독',
+      photoURL: null,
+    };
+  };
+
+  const handleCreateRoom = async () => {
+    const session = mpSessionRef.current;
+    if (!session) return;
+    setMpError(null);
+    mpStartedRef.current = false;
+    const identity = getActivePlayerIdentity();
+    try {
+      const room = await session.createRoom(
+        { ...identity, clubId: hud.roster.blueClubId },
+        hud.matchDuration
+      );
+      setMpRole('host');
+      setMpRoom(room);
+    } catch (err) {
+      setMpError(err instanceof Error ? err.message : '방 생성에 실패했습니다.');
+    }
+  };
+
+  const handleJoinRoom = async (code: string) => {
+    const session = mpSessionRef.current;
+    if (!session) return;
+    setMpError(null);
+    mpStartedRef.current = false;
+    const identity = getActivePlayerIdentity();
+    try {
+      const room = await session.joinRoom(code, {
+        ...identity,
+        clubId: hud.roster.redClubId,
+      });
+      setMpRole('guest');
+      setMpRoom(room);
+    } catch (err) {
+      setMpError(err instanceof Error ? err.message : '방 입장에 실패했습니다.');
+    }
+  };
+
+  const handleLeaveRoom = async () => {
+    await mpSessionRef.current?.leaveRoom();
+    engineRef.current?.setMultiplayerRole('none');
+    mpStartedRef.current = false;
+    setMpRole('none');
+    setMpRoom(null);
+    setMpError(null);
+  };
+
+  const handleMpCycleClub = (delta: number) => {
+    if (!mpRoom || mpRole === 'none') return;
+    const curId = mpRole === 'host' ? mpRoom.host.clubId : mpRoom.guest?.clubId ?? CLUB_PRESETS[1].id;
+    const idx = CLUB_PRESETS.findIndex((c) => c.id === curId);
+    const nextClub = CLUB_PRESETS[(idx + delta + CLUB_PRESETS.length) % CLUB_PRESETS.length];
+    void mpSessionRef.current?.updateMySlot({ clubId: nextClub.id });
+  };
+
+  const handleMpToggleReady = () => {
+    if (!mpRoom || mpRole === 'none') return;
+    const curReady = mpRole === 'host' ? mpRoom.host.ready : Boolean(mpRoom.guest?.ready);
+    void mpSessionRef.current?.updateMySlot({ ready: !curReady });
+  };
+
+  const handleMpDuration = (dur: MatchDurationOption) => {
+    if (mpRole !== 'host') return;
+    void mpSessionRef.current?.setRoomStatus('lobby', dur);
+  };
+
+  const handleDisconnectReturn = () => {
+    setPeerDisconnected(false);
+    void handleLeaveRoom();
+    engineRef.current?.returnToTitle();
+  };
 
   // Auto-close key guide on kickoff/finish & record career win-streak on match completion
   useEffect(() => {
@@ -744,6 +925,70 @@ export function App() {
             transition={{ duration: 0.22 }}
             className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-between px-6 py-5 sm:py-7"
           >
+            {/* Top-Left Google Account Auth / Profile HUD */}
+            <div className="pointer-events-auto fixed left-5 top-4 z-30">
+              {user ? (
+                <div className="flex items-center gap-2.5 rounded-xl border border-white/15 bg-slate-950/88 px-3 py-1.5 text-white shadow-lg backdrop-blur-md">
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName}
+                      className="h-7 w-7 rounded-full ring-2 ring-sky-400/70"
+                    />
+                  ) : (
+                    <div className="flex h-7 w-7 items-center justify-center rounded-full bg-sky-600 text-xs font-bold">
+                      {user.displayName.charAt(0)}
+                    </div>
+                  )}
+                  <div className="leading-tight">
+                    <div className="max-w-[110px] truncate text-xs font-bold text-white">
+                      {user.displayName}
+                    </div>
+                    <div className="text-[9px] font-medium text-sky-300">
+                      {user.isDemo ? '데모 Google 로그인' : 'Google 계정'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleGoogleLogout()}
+                    aria-label="로그아웃"
+                    className="ml-1 flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:bg-rose-500/20 hover:text-rose-300"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.96 }}
+                  transition={SPRING_SNAPPY}
+                  onClick={() => void handleGoogleLogin()}
+                  className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/95 px-3.5 py-2 text-xs font-bold text-slate-900 shadow-lg backdrop-blur-md hover:bg-white"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                    />
+                  </svg>
+                  Google 계정으로 로그인
+                </motion.button>
+              )}
+            </div>
+
             {/* Top-Right Pinned Broadcast Sound Toggle */}
             <motion.button
               type="button"
@@ -933,18 +1178,38 @@ export function App() {
                 </motion.button>
               </div>
 
-              {/* Tactile Broadcast Kickoff CTA */}
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.04, y: -2 }}
-                whileTap={{ scale: 0.96, y: 2 }}
-                transition={SPRING_SNAPPY}
-                onClick={() => engineRef.current?.startMatch()}
-                className="cta-sheen sport-skew flex items-center gap-2.5 rounded-xl border border-sky-300/60 bg-gradient-to-r from-blue-600 via-sky-500 to-blue-600 px-14 py-3.5 font-sport-display text-xl font-bold text-white shadow-[0_6px_0_#1e3a8a,0_18px_38px_rgba(37,99,235,0.5)]"
-              >
-                <Play className="h-5 w-5 fill-current" />
-                경기 시작
-              </motion.button>
+              {/* Primary Action Row: Single-Player Kickoff + Friend Multiplayer */}
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.04, y: -2 }}
+                  whileTap={{ scale: 0.96, y: 2 }}
+                  transition={SPRING_SNAPPY}
+                  onClick={() => {
+                    engineRef.current?.setMultiplayerRole('none');
+                    engineRef.current?.startMatch();
+                  }}
+                  className="cta-sheen sport-skew flex items-center gap-2.5 rounded-xl border border-sky-300/60 bg-gradient-to-r from-blue-600 via-sky-500 to-blue-600 px-11 py-3.5 font-sport-display text-xl font-bold text-white shadow-[0_6px_0_#1e3a8a,0_18px_38px_rgba(37,99,235,0.5)]"
+                >
+                  <Play className="h-5 w-5 fill-current" />
+                  경기 시작
+                </motion.button>
+
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.04, y: -2 }}
+                  whileTap={{ scale: 0.96, y: 2 }}
+                  transition={SPRING_SNAPPY}
+                  onClick={() => {
+                    setMpError(null);
+                    setMpOpen(true);
+                  }}
+                  className="sport-skew flex items-center gap-2 rounded-xl border border-emerald-400/55 bg-gradient-to-r from-emerald-600 to-teal-500 px-7 py-3.5 font-sport-display text-lg font-bold text-white shadow-[0_6px_0_#065f46,0_16px_32px_rgba(16,185,129,0.35)]"
+                >
+                  <Radio className="h-5 w-5" />
+                  친구와 멀티플레이
+                </motion.button>
+              </div>
             </motion.div>
           </motion.div>
         ) : null}
@@ -1393,6 +1658,26 @@ export function App() {
           </motion.div>
         ) : null}
       </AnimatePresence>
+      {/* Real-Time Friend Multiplayer Lobby Modal */}
+      <MultiplayerModal
+        open={mpOpen}
+        onClose={() => setMpOpen(false)}
+        user={user}
+        onGoogleLogin={handleGoogleLogin}
+        transport={mpSessionRef.current?.transport ?? 'local'}
+        role={mpRole}
+        room={mpRoom}
+        errorMsg={mpError}
+        onCreateRoom={handleCreateRoom}
+        onJoinRoom={handleJoinRoom}
+        onLeaveRoom={handleLeaveRoom}
+        onCycleClub={handleMpCycleClub}
+        onToggleReady={handleMpToggleReady}
+        onChangeDuration={handleMpDuration}
+      />
+
+      {/* Peer Disconnect Recovery Modal */}
+      <DisconnectModal open={peerDisconnected} onReturnLobby={handleDisconnectReturn} />
     </div>
   );
 }

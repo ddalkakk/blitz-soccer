@@ -204,12 +204,12 @@ function createBoardTexture(text: string, bg: string): THREE.CanvasTexture {
   ctx.fillRect(0, 122, 1024, 6);
 
   ctx.fillStyle = '#ffffff';
-  ctx.shadowColor = 'rgba(0,0,0,0.65)';
-  ctx.shadowBlur = 10;
-  ctx.font = '800 54px NexonFootballGothic, GmarketSans, sans-serif';
+  ctx.shadowColor = 'rgba(0,0,0,0.72)';
+  ctx.shadowBlur = 12;
+  ctx.font = '800 58px NexonFootballGothic, GmarketSans, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 512, 66);
+  ctx.fillText(text, 512, 66, 920);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -568,10 +568,10 @@ export function buildStadiumEnvironment(): StadiumEnv {
 
   // 4. Glowing Illuminated LED Advertising Boards along North Touchline
   const slogans = [
-    { text: '블리츠 프로 리그', color: '#1d4ed8' },
-    { text: '감아차기 · 칩 슛', color: '#be123c' },
-    { text: '월드 클럽 아레나', color: '#047857' },
-    { text: '3대3 챔피언십', color: '#b45309' },
+    { text: '컴퓨터교육과', color: '#1d4ed8' },
+    { text: '심재권 화이팅', color: '#be123c' },
+    { text: '김규진 짱', color: '#047857' },
+    { text: 'iM뱅크', color: '#b45309' },
   ];
   const boardW = (FIELD.width + 2.8) / 4;
   for (let i = 0; i < 4; i++) {

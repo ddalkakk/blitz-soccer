@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio';
+import { MultiplayerRole, NetSyncState, RemoteInputState } from '../services/multiplayer';
 import {
   GoalNetRig,
   PlayerRig,
@@ -170,6 +171,19 @@ export class Soccer3DEngine {
   // Entities & 3D Meshes
   private players: Player3D[] = [];
   private activeBlueId = 'blue-fw';
+  private activeRedId = 'red-fw';
+
+  // Real-time Multiplayer (Authoritative Host + Smooth Interpolated Guest)
+  private mpRole: MultiplayerRole = 'none';
+  private remoteGuestInput: RemoteInputState | null = null;
+  private guestChargeRatio = 0;
+  private lastGuestSeq = { pass: 0, through: 0, lob: 0, skill: 0, sw: 0 };
+  private guestInputSeq = { pass: 0, through: 0, lob: 0, skill: 0, sw: 0 };
+  private guestShootReleaseFlag = false;
+  private netSyncAccum = 0;
+  private netTargetState: NetSyncState | null = null;
+  private onHostEmitState?: (state: NetSyncState) => void;
+  private onGuestEmitInput?: (input: RemoteInputState) => void;
   private ball: Ball3D;
   private ballMesh: THREE.Mesh;
   private ballShadow: THREE.Mesh;
@@ -459,10 +473,73 @@ export class Soccer3DEngine {
       const label =
         next === 'attack' ? '전술: 총공격!' : next === 'defend' ? '전술: 수비 라인!' : '전술: 밸런스';
       const color = next === 'attack' ? '#f97316' : next === 'defend' ? '#38bdf8' : '#10b981';
-      const active = this.players.find((p) => p.id === this.activeBlueId);
+      const active = this.players.find((p) => p.id === this.getLocalActiveId());
       if (active) this.triggerCallout(label, active.x, 4.6, active.z, color);
     }
     this.emitHud();
+  }
+
+  public setMultiplayerCallbacks(cbs: {
+    onHostEmitState?: (state: NetSyncState) => void;
+    onGuestEmitInput?: (input: RemoteInputState) => void;
+  }): void {
+    this.onHostEmitState = cbs.onHostEmitState;
+    this.onGuestEmitInput = cbs.onGuestEmitInput;
+  }
+
+  public setMultiplayerRole(role: MultiplayerRole): void {
+    this.mpRole = role;
+    this.remoteGuestInput = null;
+    this.netTargetState = null;
+    this.guestChargeRatio = 0;
+    this.netSyncAccum = 0;
+    this.lastGuestSeq = { pass: 0, through: 0, lob: 0, skill: 0, sw: 0 };
+    this.guestInputSeq = { pass: 0, through: 0, lob: 0, skill: 0, sw: 0 };
+    this.emitHud();
+  }
+
+  public applyRemoteGuestInput(input: RemoteInputState): void {
+    if (this.mpRole !== 'host') return;
+    this.remoteGuestInput = input;
+  }
+
+  public applyRemoteHostState(state: NetSyncState): void {
+    if (this.mpRole !== 'guest') return;
+    const prevBlue = this.blueScore;
+    const prevRed = this.redScore;
+    const prevPhase = this.phase;
+
+    this.netTargetState = state;
+    this.phase = state.phase;
+    this.blueScore = state.blueScore;
+    this.redScore = state.redScore;
+    this.timeRemaining = state.timeRemaining;
+    this.isOvertime = state.isOvertime;
+    this.winner = state.winner;
+    this.activeBlueId = state.activeBlueId;
+    this.activeRedId = state.activeRedId;
+    this.goalBanner = state.goalBanner;
+    this.stats = { ...state.stats };
+
+    if (prevPhase !== 'goal' && state.phase === 'goal') {
+      this.sound.playGoalCheer(state.redScore > prevRed);
+      this.syncJumbotrons('골인! 득점!');
+      const netRig = state.blueScore > prevBlue ? this.stadium.rightGoal : this.stadium.leftGoal;
+      this.disturbGoalNet(netRig, state.ball.y, state.ball.z, 4.2);
+      this.spawnConfetti3D(0, 7.5, -5, 45);
+      this.shakeTrauma = 0.75;
+    } else if (prevPhase !== state.phase && state.phase === 'kickoff') {
+      this.syncJumbotrons();
+      this.sound.playWhistle('kickoff');
+    } else if (prevPhase !== 'finished' && state.phase === 'finished') {
+      this.sound.stopCrowdBed();
+      this.sound.playWhistle('fulltime');
+    }
+    this.emitHud();
+  }
+
+  private getLocalActiveId(): string {
+    return this.mpRole === 'guest' ? this.activeRedId : this.activeBlueId;
   }
 
   public selectClub(team: TeamId, clubId: string): void {
@@ -681,6 +758,7 @@ export class Soccer3DEngine {
     // 3. Skill Move / Body Feint Burst: F
     if (code === 'KeyF') {
       this.skillBufferTimer = 0.16;
+      this.guestInputSeq.skill += 1;
     }
 
     // Quick Tactical Mentality: 1 (수비) / 2 (밸런스) / 3 (총공격)
@@ -690,33 +768,41 @@ export class Soccer3DEngine {
 
     // 3. Direct Chip Shot key: Q (when owning or near ball)
     if (code === 'KeyQ') {
-      const active = this.players.find((p) => p.id === this.activeBlueId);
+      const active = this.players.find((p) => p.id === this.getLocalActiveId());
       if (active && this.ball.ownerId === active.id) {
         this.chargeShotKind = 'chip';
         this.chargeRatio = 0.5;
         this.shootBufferTimer = 0.16;
+      }
+      if (this.mpRole === 'guest') {
+        this.chargeShotKind = 'chip';
+        this.guestShootReleaseFlag = true;
       }
     }
 
     // 4. Ground Pass / Standing Tackle: J or X
     if (code === 'KeyJ' || code === 'KeyX') {
       this.passBufferTimer = 0.16;
+      this.guestInputSeq.pass += 1;
     }
 
     // 5. Through Pass / Player Switch: I or E
     if (code === 'KeyI' || code === 'KeyE') {
       this.throughBufferTimer = 0.16;
+      this.guestInputSeq.through += 1;
     }
 
     // 6. Lob Pass / Cross (Attack) OR Sliding Tackle (Defense): U or C
     if (code === 'KeyU' || code === 'KeyC') {
       this.lobBufferTimer = 0.16;
       this.slideBufferTimer = 0.16;
+      this.guestInputSeq.lob += 1;
     }
 
     // 7. Manual Player Switch: Tab
     if (code === 'Tab') {
       this.switchBufferTimer = 0.16;
+      this.guestInputSeq.sw += 1;
     }
   }
 
@@ -726,6 +812,7 @@ export class Soccer3DEngine {
     if ((code === 'Space' || code === 'KeyK' || code === 'KeyL') && this.isChargingShoot) {
       this.isChargingShoot = false;
       this.shootBufferTimer = 0.16;
+      this.guestShootReleaseFlag = true;
     }
   }
 
@@ -860,6 +947,16 @@ export class Soccer3DEngine {
   // =========================================================================
 
   private fixedUpdate(dt: number): void {
+    // Guest Client Mode: Stream local inputs to Host & smoothly interpolate authoritative Host state!
+    if (this.mpRole === 'guest' && this.phase !== 'title') {
+      this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 1.8);
+      this.updateParticles(dt);
+      this.updateGoalNet(this.stadium.leftGoal, dt);
+      this.updateGoalNet(this.stadium.rightGoal, dt);
+      this.stepGuestClient(dt);
+      return;
+    }
+
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       this.updateParticles(dt * 0.35);
@@ -1000,6 +1097,8 @@ export class Soccer3DEngine {
 
       if (!isDemo && p.id === this.activeBlueId) {
         this.updateHumanPlayer(p, simDt);
+      } else if (!isDemo && this.mpRole === 'host' && p.id === this.activeRedId) {
+        this.updateRemoteGuestPlayer(p, simDt);
       } else {
         this.updateAiPlayer(p, simDt, isDemo);
       }
@@ -1025,6 +1124,14 @@ export class Soccer3DEngine {
     if (!isDemo) {
       const boxExcitement = clamp((Math.abs(this.ball.x) - 12) / 18, 0, 1);
       this.sound.setCrowdExcitement(boxExcitement);
+
+      if (this.mpRole === 'host') {
+        this.netSyncAccum += dt;
+        if (this.netSyncAccum >= 0.04) {
+          this.netSyncAccum = 0;
+          this.broadcastHostState();
+        }
+      }
     }
 
     this.hudEmitAccum += dt;
@@ -2658,7 +2765,7 @@ export class Soccer3DEngine {
     }
 
     // 4. Diegetic 3D Floor UI
-    const active = this.players.find((p) => p.id === this.activeBlueId);
+    const active = this.players.find((p) => p.id === this.getLocalActiveId());
     if (active && this.phase !== 'title' && this.phase !== 'finished') {
       this.diegeticGroup.visible = true;
       this.diegeticGroup.position.set(active.x, 0, active.z);
@@ -2784,7 +2891,7 @@ export class Soccer3DEngine {
 
   private projectActiveTag(): HudSnapshot['activeTag'] {
     if (this.phase !== 'playing') return null;
-    const active = this.players.find((p) => p.id === this.activeBlueId);
+    const active = this.players.find((p) => p.id === this.getLocalActiveId());
     if (!active) return null;
     const v = new THREE.Vector3(active.x, 3.1, active.z).project(this.camera);
     if (v.z > 1) return null;
@@ -2812,7 +2919,7 @@ export class Soccer3DEngine {
 
   private emitHud(): void {
     const { blueKit, redKit } = resolveTeamKits(this.roster.blueClubId, this.roster.redClubId);
-    const active = this.players.find((p) => p.id === this.activeBlueId);
+    const active = this.players.find((p) => p.id === this.getLocalActiveId());
     const isSprinting =
       (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) &&
       active !== undefined &&
@@ -2862,5 +2969,246 @@ export class Soccer3DEngine {
       muted: this.sound.isMuted(),
       winner: this.winner,
     });
+  }
+
+  private broadcastHostState(): void {
+    if (!this.onHostEmitState) return;
+    this.onHostEmitState({
+      t: Date.now(),
+      phase: this.phase,
+      blueScore: this.blueScore,
+      redScore: this.redScore,
+      timeRemaining: this.timeRemaining,
+      isOvertime: this.isOvertime,
+      winner: this.winner,
+      activeBlueId: this.activeBlueId,
+      activeRedId: this.activeRedId,
+      goalBanner: this.goalBanner,
+      stats: { ...this.stats },
+      ball: {
+        x: this.ball.x,
+        y: this.ball.y,
+        z: this.ball.z,
+        vx: this.ball.vx,
+        vy: this.ball.vy,
+        vz: this.ball.vz,
+        ownerId: this.ball.ownerId,
+        fireTimer: this.ball.fireTimer,
+        curveTimer: this.ball.curveTimer,
+      },
+      players: this.players.map((p) => ({
+        id: p.id,
+        x: p.x,
+        z: p.z,
+        vx: p.vx,
+        vz: p.vz,
+        fx: p.facingX,
+        fz: p.facingZ,
+        stamina: p.stamina,
+        slideTimer: p.slideTimer,
+        skillTimer: p.skillTimer,
+        diveTimer: p.diveTimer,
+        diveDir: p.diveDir,
+        stunTimer: p.stunTimer,
+        kickAnimTimer: p.kickAnimTimer,
+      })),
+    });
+  }
+
+  private stepGuestClient(dt: number): void {
+    // 1. Stream Guest local keyboard inputs at ~30Hz
+    this.netSyncAccum += dt;
+    if (this.netSyncAccum >= 0.033 && this.onGuestEmitInput) {
+      this.netSyncAccum = 0;
+      let ix = 0;
+      let iz = 0;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) iz -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) iz += 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) ix -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) ix += 1;
+
+      const shootKind: 'normal' | 'finesse' | 'chip' =
+        this.chargeShotKind === 'finesse'
+          ? 'finesse'
+          : this.chargeShotKind === 'chip'
+            ? 'chip'
+            : 'normal';
+
+      this.onGuestEmitInput({
+        ix,
+        iz,
+        sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+        shootCharging: this.isChargingShoot,
+        shootRelease: this.guestShootReleaseFlag,
+        shootKind,
+        passSeq: this.guestInputSeq.pass,
+        throughSeq: this.guestInputSeq.through,
+        lobSeq: this.guestInputSeq.lob,
+        skillSeq: this.guestInputSeq.skill,
+        switchSeq: this.guestInputSeq.sw,
+        t: Date.now(),
+      });
+      this.guestShootReleaseFlag = false;
+    }
+
+    // 2. Smoothly interpolate 3D players & ball from Authoritative Host state
+    const target = this.netTargetState;
+    if (!target) return;
+    const lerpF = 1 - Math.exp(-16 * dt);
+
+    for (const np of target.players) {
+      const p = this.players.find((pl) => pl.id === np.id);
+      if (!p) continue;
+      p.x += (np.x - p.x) * lerpF;
+      p.z += (np.z - p.z) * lerpF;
+      p.vx = np.vx;
+      p.vz = np.vz;
+      p.facingX = np.fx;
+      p.facingZ = np.fz;
+      p.stamina = np.stamina;
+      p.slideTimer = np.slideTimer;
+      p.skillTimer = np.skillTimer;
+      p.diveTimer = np.diveTimer;
+      p.diveDir = np.diveDir;
+      p.stunTimer = np.stunTimer;
+      p.kickAnimTimer = np.kickAnimTimer;
+      const spd = hypot2(p.vx, p.vz);
+      if (spd > 0.7 && p.slideTimer <= 0 && p.diveTimer <= 0) {
+        p.stridePhase += spd * dt * 1.55;
+      }
+    }
+
+    this.ball.x += (target.ball.x - this.ball.x) * lerpF;
+    this.ball.y += (target.ball.y - this.ball.y) * lerpF;
+    this.ball.z += (target.ball.z - this.ball.z) * lerpF;
+    this.ball.vx = target.ball.vx;
+    this.ball.vy = target.ball.vy;
+    this.ball.vz = target.ball.vz;
+    this.ball.ownerId = target.ball.ownerId;
+    this.ball.fireTimer = target.ball.fireTimer;
+    this.ball.curveTimer = target.ball.curveTimer;
+
+    this.hudEmitAccum += dt;
+    if (this.hudEmitAccum >= 0.08) {
+      this.hudEmitAccum = 0;
+      this.emitHud();
+    }
+  }
+
+  private updateRemoteGuestPlayer(p: Player3D, dt: number): void {
+    // Auto-select Red field player if another Red field player owns the ball
+    if (this.ball.ownerId && this.ball.ownerId.startsWith('red-') && this.ball.ownerId !== 'red-gk') {
+      this.activeRedId = this.ball.ownerId;
+    }
+
+    const inp = this.remoteGuestInput;
+    if (!inp) {
+      this.updateAiPlayer(p, dt, false);
+      return;
+    }
+
+    let ix = inp.ix;
+    let iz = inp.iz;
+    const len = hypot2(ix, iz);
+    if (len > 0) {
+      ix /= len;
+      iz /= len;
+      p.facingX = ix;
+      p.facingZ = iz;
+    }
+
+    const ownsBall = this.ball.ownerId === p.id;
+    const isSprinting = inp.sprint && len > 0 && p.stamina > 8 && p.slideTimer <= 0 && p.stunTimer <= 0;
+
+    if (inp.switchSeq !== this.lastGuestSeq.sw) {
+      this.lastGuestSeq.sw = inp.switchSeq;
+      if (!ownsBall) {
+        const other = this.players.find((o) => o.team === 'red' && o.role !== 'gk' && o.id !== p.id);
+        if (other) this.activeRedId = other.id;
+      }
+    }
+
+    if (inp.passSeq !== this.lastGuestSeq.pass) {
+      this.lastGuestSeq.pass = inp.passSeq;
+      if (ownsBall) this.performPass(p, 'ground');
+      else if (p.stunTimer <= 0) this.performStandingTackle(p);
+    }
+
+    if (inp.throughSeq !== this.lastGuestSeq.through) {
+      this.lastGuestSeq.through = inp.throughSeq;
+      if (ownsBall) this.performPass(p, 'through');
+      else {
+        const other = this.players.find((o) => o.team === 'red' && o.role !== 'gk' && o.id !== p.id);
+        if (other) this.activeRedId = other.id;
+      }
+    }
+
+    if (inp.lobSeq !== this.lastGuestSeq.lob) {
+      this.lastGuestSeq.lob = inp.lobSeq;
+      if (ownsBall) this.performPass(p, 'lob');
+      else if (p.slideCooldown <= 0 && p.stamina >= 14 && p.stunTimer <= 0) {
+        this.performSlidingTackle(p, len > 0 ? ix : p.facingX, len > 0 ? iz : p.facingZ);
+      }
+    }
+
+    if (inp.skillSeq !== this.lastGuestSeq.skill) {
+      this.lastGuestSeq.skill = inp.skillSeq;
+      if (p.skillCooldown <= 0 && p.stunTimer <= 0 && p.slideTimer <= 0) {
+        const dx = len > 0 ? ix : p.facingX;
+        const dz = len > 0 ? iz : p.facingZ;
+        p.skillTimer = 0.28;
+        p.skillCooldown = 2.2;
+        p.stamina = Math.max(0, p.stamina - 14);
+        p.vx = dx * 18.8;
+        p.vz = dz * 18.8;
+        this.sound.playDash();
+        this.spawnBurst3D(p.x, 0.35, p.z, 0xfb7185, 10, 6.2);
+      }
+    }
+
+    if (inp.shootCharging) {
+      this.guestChargeRatio = Math.min(1, this.guestChargeRatio + dt / 0.65);
+    }
+    if (inp.shootRelease) {
+      inp.shootRelease = false;
+      const dist = hypot2(this.ball.x - p.x, this.ball.z - p.z);
+      if ((ownsBall || (dist <= p.radius + this.ball.radius + 1.5 && this.ball.y < 2.0)) && p.stunTimer <= 0) {
+        const kind: ShotKind =
+          inp.shootKind === 'chip'
+            ? 'chip'
+            : inp.shootKind === 'finesse'
+              ? 'finesse'
+              : this.guestChargeRatio >= 0.72 && this.guestChargeRatio <= 0.92
+                ? 'timed'
+                : this.guestChargeRatio >= FIRE_CHARGE_THRESHOLD
+                  ? 'power'
+                  : 'normal';
+        this.performShot(p, Math.max(0.32, this.guestChargeRatio), kind, true);
+      }
+      this.guestChargeRatio = 0;
+    }
+
+    if (p.stunTimer > 0) {
+      p.vx *= Math.pow(0.88, dt * 60);
+      p.vz *= Math.pow(0.88, dt * 60);
+    } else if (p.skillTimer > 0) {
+      p.vx *= Math.pow(0.95, dt * 60);
+      p.vz *= Math.pow(0.95, dt * 60);
+    } else if (p.slideTimer > 0) {
+      p.vx *= Math.pow(0.94, dt * 60);
+      p.vz *= Math.pow(0.94, dt * 60);
+    } else {
+      const baseSpeed = ownsBall ? 11.4 : 12.2;
+      const maxSpeed = isSprinting ? baseSpeed * 1.38 : baseSpeed;
+      const targetVx = ix * maxSpeed;
+      const targetVz = iz * maxSpeed;
+      const accel = len > 0 ? 14.5 : 10.5;
+      p.vx += (targetVx - p.vx) * Math.min(1, dt * accel);
+      p.vz += (targetVz - p.vz) * Math.min(1, dt * accel);
+      if (isSprinting) p.stamina = Math.max(0, p.stamina - dt * 28);
+      else p.stamina = Math.min(100, p.stamina + dt * 22);
+    }
+
+    this.integratePlayer(p, dt);
   }
 }
