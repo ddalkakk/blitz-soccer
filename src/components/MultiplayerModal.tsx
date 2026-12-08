@@ -365,7 +365,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                       <div className="min-w-0">
                         <div className="truncate text-sm font-bold text-white">{room.host.name}</div>
                         <div className="text-[10px] text-slate-400">
-                          {role === 'host' ? '나 (조작: WASD + Space)' : '상대방'}
+                          {role === 'host' ? '나 (조작: 방향키 + E/S/W/A/D)' : '상대방'}
                         </div>
                       </div>
                     </div>
@@ -445,7 +445,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                               {room.guest.name}
                             </div>
                             <div className="text-[10px] text-slate-400">
-                              {role === 'guest' ? '나 (조작: WASD + Space)' : '참가 완료!'}
+                              {role === 'guest' ? '나 (조작: 방향키 + E/S/W/A/D)' : '참가 완료!'}
                             </div>
                           </div>
                         </div>

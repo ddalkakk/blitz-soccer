@@ -675,7 +675,7 @@ export function App() {
                       : 'bg-slate-800 text-slate-400'
                   }`}
                 >
-                  {hud.activePlayer.skillCooldownRatio <= 0.01 ? '스킬 F 준비' : '스킬 쿨다운'}
+                  {hud.activePlayer.skillCooldownRatio <= 0.01 ? '스킬 Shift' : '스킬 쿨다운'}
                 </span>
               </div>
 
@@ -782,14 +782,16 @@ export function App() {
                   </button>
                 </div>
                 <div className="space-y-2 font-medium">
-                  <KeyRow label="이동 · 질주" keys="WASD · Shift" />
-                  <KeyRow label="팬텀 드리블" keys="F" accent="text-amber-300" />
-                  <KeyRow label="파워 / 퍼펙트 슛" keys="Space / K" accent="text-emerald-400" />
-                  <KeyRow label="감아차기 (커브)" keys="L" accent="text-sky-400" />
-                  <KeyRow label="칩 슛 (로빙)" keys="Q" accent="text-violet-400" />
-                  <KeyRow label="패스 · 스루 · 로빙" keys="J · I · U" />
-                  <KeyRow label="태클 · 슬라이딩" keys="X · C" />
-                  <KeyRow label="전술 전환" keys="1 · 2 · 3" />
+                  <KeyRow label="이동 · 전력 질주" keys="방향키 · E" />
+                  <KeyRow label="짧은 패스 / 선수 전환" keys="S" accent="text-sky-300" />
+                  <KeyRow label="스루 패스" keys="W" accent="text-sky-400" />
+                  <KeyRow label="로빙 크로스 / 슬라이딩" keys="A" accent="text-amber-300" />
+                  <KeyRow label="슛 / 스탠딩 태클" keys="D" accent="text-emerald-400" />
+                  <KeyRow label="감아차기 (커브 슛)" keys="Z + D" accent="text-cyan-300" />
+                  <KeyRow label="칩 슛 (로빙 슛)" keys="Q + D" accent="text-violet-300" />
+                  <KeyRow label="선수 변경 (수비)" keys="S / Q" />
+                  <KeyRow label="팬텀 드리블 (스킬)" keys="Shift" accent="text-amber-300" />
+                  <KeyRow label="실시간 전술 전환" keys="1 · 2 · 3" />
                 </div>
               </motion.div>
             ) : null}
@@ -1604,7 +1606,7 @@ export function App() {
                 </button>
               </div>
               <div className="mt-4 border-t border-white/10 pt-3 text-[10px] font-bold text-slate-400">
-                스킬 F · 퍼펙트 슛 Space · 감아차기 L · 칩 Q · 전술 1/2/3
+                이동 방향키 · 질주 E · 패스 S/W/A · 슛 D · 감아차기 Z+D · 칩 Q+D
               </div>
             </motion.div>
           </motion.div>
